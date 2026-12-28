@@ -2,8 +2,9 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 
 type Channel = { id: number; person_id: number; type: string; value: string; label: string };
 type Birthday = { person_id?: number; day: number; month: number; year: number | null; source?: string };
+type Group = { id: number; name: string; sort: number };
 type Person = {
-  id: number; full_name: string; group_key: string | null; stage: string; cadence_days: number;
+  id: number; full_name: string; group_id: number | null; group_name: string | null; stage: string; cadence_days: number;
   last_contact_at: string | null; next_contact_at: string | null; status: string;
   notes: string; how_met: string; channels: Channel[]; birthday: Birthday | null;
 };
@@ -21,15 +22,14 @@ type Api = {
   deleteChannel(id: number): Promise<void>;
   addTouch(personId: number, t: { channel?: string; direction?: 'out' | 'in'; summary?: string }): Promise<number>;
   today(): Promise<TodayData>;
+  listGroups(): Promise<Group[]>;
+  addGroup(name: string): Promise<Group>;
+  renameGroup(id: number, name: string): Promise<void>;
+  deleteGroup(id: number): Promise<void>;
 };
 declare global { interface Window { socialater: Api } }
 const api: Api = window.socialater;
 
-const GROUPS: Array<[string, string]> = [
-  ['friends', 'Друзья'], ['family', 'Родня'], ['dacha', 'Дача'], ['most_bank', 'Мост-банк'],
-  ['bronnitsy_jeweler', 'Бронницкий Ювелир'], ['coal', 'Уголь'], ['npf', 'НПФ'],
-  ['kapitalist', 'Капиталист'], ['kpg', 'КПГ']
-];
 const STAGES: Array<[string, string]> = [
   ['friend', 'Друг / близкий'], ['warm', 'Тёплый'], ['prospect', 'Потенциальный клиент'], ['client', 'Клиент']
 ];
@@ -38,7 +38,6 @@ const CH_TYPES: Array<[string, string]> = [
   ['vk', 'VK'], ['outlook', 'Outlook'], ['max', 'MAX'], ['linkedin', 'LinkedIn'], ['facebook', 'Facebook']
 ];
 
-const groupLabel = (k: string | null) => GROUPS.find(([key]) => key === k)?.[1] ?? '—';
 const chLabel = (t: string) => CH_TYPES.find(([key]) => key === t)?.[1] ?? t;
 
 function fmtDate(iso: string | null): string {
@@ -58,17 +57,20 @@ function channelText(c: Channel): string {
 
 export default function App() {
   const [people, setPeople] = useState<Person[]>([]);
+  const [groups, setGroups] = useState<Group[]>([]);
   const [today, setToday] = useState<TodayData>({ birthdays: [], overdue: [] });
   const [tab, setTab] = useState<'today' | 'list'>('today');
   const [q, setQ] = useState('');
   const [group, setGroup] = useState('');
   const [selectedId, setSelectedId] = useState<number | null>(null);
   const [dbPath, setDbPath] = useState('');
+  const [showGroups, setShowGroups] = useState(false);
 
   const reload = useCallback(async () => {
-    const [p, t] = await Promise.all([api.listPeople(), api.today()]);
+    const [p, t, g] = await Promise.all([api.listPeople(), api.today(), api.listGroups()]);
     setPeople(p);
     setToday(t);
+    setGroups(g);
   }, []);
 
   useEffect(() => {
@@ -80,7 +82,7 @@ export default function App() {
 
   const filtered = useMemo(
     () => people.filter((p) => {
-      if (group && p.group_key !== group) return false;
+      if (group && String(p.group_id ?? '') !== group) return false;
       if (q) {
         const s = q.toLowerCase();
         const hay = [p.full_name, ...p.channels.map((c) => c.value)].join(' ').toLowerCase();
@@ -99,6 +101,7 @@ export default function App() {
           <button className={tab === 'today' ? 'tab active' : 'tab'} onClick={() => setTab('today')}>Сегодня</button>
           <button className={tab === 'list' ? 'tab active' : 'tab'} onClick={() => setTab('list')}>Люди ({people.length})</button>
         </nav>
+        <button className="tab" onClick={() => setShowGroups(true)}>Группы</button>
         <div className="spacer" />
         <span className="hint" title={dbPath}>{dbPath ? 'База: локальный файл' : 'загрузка…'}</span>
       </header>
@@ -112,7 +115,7 @@ export default function App() {
               <button key={b.person.id} className="row" onClick={() => setSelectedId(b.person.id)}>
                 <span className="date">{b.daysUntil === 0 ? 'сегодня' : b.daysUntil === 1 ? 'завтра' : `через ${b.daysUntil} дн.`}</span>
                 <span className="name">{b.person.full_name}</span>
-                <span className="muted">{[b.age ? `${b.age} лет` : '', groupLabel(b.person.group_key)].filter(Boolean).join(' · ')}</span>
+                <span className="muted">{[b.age ? `${b.age} лет` : '', b.person.group_name ?? ''].filter(Boolean).join(' · ')}</span>
               </button>
             ))}
           </section>
@@ -124,7 +127,7 @@ export default function App() {
               <button key={o.person.id} className="row" onClick={() => setSelectedId(o.person.id)}>
                 <span className="date">{o.daysSince === null ? 'ещё не общались' : `${o.daysSince} дн.`}</span>
                 <span className="name">{o.person.full_name}</span>
-                <span className="muted">{[groupLabel(o.person.group_key), `ритм: раз в ${o.cadence} дн.`].filter(Boolean).join(' · ')}</span>
+                <span className="muted">{[o.person.group_name ?? '—', `ритм: раз в ${o.cadence} дн.`].join(' · ')}</span>
               </button>
             ))}
           </section>
@@ -137,7 +140,7 @@ export default function App() {
             <input className="search" placeholder="Поиск: имя, телефон, email…" value={q} onChange={(e) => setQ(e.target.value)} />
             <select value={group} onChange={(e) => setGroup(e.target.value)}>
               <option value="">Все группы</option>
-              {GROUPS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}
+              {groups.map((g) => <option key={g.id} value={String(g.id)}>{g.name}</option>)}
             </select>
             <span className="muted">показано {filtered.length}</span>
           </div>
@@ -150,7 +153,7 @@ export default function App() {
                 {filtered.map((p) => (
                   <tr key={p.id} className="clickable" onClick={() => setSelectedId(p.id)}>
                     <td>{p.full_name}</td>
-                    <td>{groupLabel(p.group_key)}</td>
+                    <td>{p.group_name ?? '—'}</td>
                     <td className="chan">{p.channels.length ? p.channels.map(channelText).join(' · ') : '—'}</td>
                     <td>{p.birthday ? fmtBday(p.birthday) : '—'}</td>
                     <td>{p.cadence_days} дн.</td>
@@ -163,14 +166,68 @@ export default function App() {
         </main>
       )}
 
-      {selected && <PersonCard key={selected.id} person={selected} onClose={() => setSelectedId(null)} onChanged={reload} />}
+      {selected && <PersonCard key={selected.id} person={selected} groups={groups} onClose={() => setSelectedId(null)} onChanged={reload} />}
+      {showGroups && <GroupsModal groups={groups} onClose={() => setShowGroups(false)} onChanged={reload} />}
     </div>
   );
 }
 
-function PersonCard({ person, onClose, onChanged }: { person: Person; onClose: () => void; onChanged: () => Promise<void> }) {
+function GroupsModal({ groups, onClose, onChanged }: { groups: Group[]; onClose: () => void; onChanged: () => Promise<void> }) {
+  const [newName, setNewName] = useState('');
+  const [err, setErr] = useState('');
+
+  const add = async () => {
+    const nm = newName.trim();
+    if (!nm) return;
+    try {
+      await api.addGroup(nm);
+      setNewName('');
+      setErr('');
+      await onChanged();
+    } catch (e) {
+      setErr('Не удалось добавить: возможно, такая группа уже есть');
+    }
+  };
+  const rename = async (g: Group, value: string) => {
+    const nm = value.trim();
+    if (!nm || nm === g.name) return;
+    try { await api.renameGroup(g.id, nm); await onChanged(); setErr(''); }
+    catch { setErr('Не удалось переименовать: имя уже занято'); }
+  };
+  const del = async (g: Group) => {
+    await api.deleteGroup(g.id);
+    await onChanged();
+  };
+
+  return (
+    <div className="overlay" onClick={onClose}>
+      <aside className="card" onClick={(e) => e.stopPropagation()}>
+        <div className="cardhead">
+          <h3>Группы</h3>
+          <button className="x" onClick={onClose}>×</button>
+        </div>
+        <p className="muted">Названия можно менять прямо в поле (сохраняется при уходе из поля). Удаление группы не удаляет людей — они просто остаются без группы.</p>
+        <ul className="chlist">
+          {groups.map((g) => (
+            <li key={g.id}>
+              <input defaultValue={g.name} onBlur={(e) => rename(g, e.target.value)} />
+              <button className="del" onClick={() => del(g)} title="Удалить группу">×</button>
+            </li>
+          ))}
+        </ul>
+        <div className="addch">
+          <input placeholder="Новая группа…" value={newName} onChange={(e) => setNewName(e.target.value)} />
+          <button onClick={add}>+ Добавить</button>
+        </div>
+        {err && <p className="muted">{err}</p>}
+      </aside>
+    </div>
+  );
+}
+
+function PersonCard({ person, groups, onClose, onChanged }: { person: Person; groups: Group[]; onClose: () => void; onChanged: () => Promise<void> }) {
   const [name, setName] = useState(person.full_name);
-  const [groupKey, setGroupKey] = useState(person.group_key ?? '');
+  const [groupId, setGroupId] = useState(person.group_id ? String(person.group_id) : '');
   const [stage, setStage] = useState(person.stage);
   const [cadence, setCadence] = useState(String(person.cadence_days));
   const [notes, setNotes] = useState(person.notes ?? '');
@@ -186,7 +243,7 @@ function PersonCard({ person, onClose, onChanged }: { person: Person; onClose: (
   const save = async () => {
     await api.updatePerson(person.id, {
       full_name: name.trim(),
-      group_key: groupKey || null,
+      group_id: groupId ? Number(groupId) : null,
       stage,
       cadence_days: Number(cadence) || 90,
       notes
@@ -243,9 +300,9 @@ function PersonCard({ person, onClose, onChanged }: { person: Person; onClose: (
 
         <div className="grid2">
           <label>Группа
-            <select value={groupKey} onChange={(e) => setGroupKey(e.target.value)}>
+            <select value={groupId} onChange={(e) => setGroupId(e.target.value)}>
               <option value="">—</option>
-              {GROUPS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}
+              {groups.map((g) => <option key={g.id} value={String(g.id)}>{g.name}</option>)}
             </select>
           </label>
           <label>Стадия

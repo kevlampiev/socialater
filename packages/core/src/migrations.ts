@@ -66,5 +66,28 @@ CREATE TABLE setting (
   value TEXT NOT NULL
 );
 `
+  },
+  {
+    version: 2,
+    name: 'groups-table',
+    sql: `
+CREATE TABLE grp (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  name TEXT NOT NULL UNIQUE,
+  sort INTEGER NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+INSERT INTO grp(name, sort) VALUES
+  ('Друзья', 10), ('Родня', 20), ('Дача', 30), ('Мост-банк', 40), ('Бронницкий Ювелир', 50),
+  ('Уголь', 60), ('НПФ', 70), ('Капиталист', 80), ('КПГ', 90);
+ALTER TABLE person ADD COLUMN group_id INTEGER REFERENCES grp(id);
+UPDATE person SET group_id = (SELECT id FROM grp WHERE name = CASE person.group_key
+   WHEN 'friends' THEN 'Друзья' WHEN 'family' THEN 'Родня' WHEN 'dacha' THEN 'Дача'
+   WHEN 'most_bank' THEN 'Мост-банк' WHEN 'bronnitsy_jeweler' THEN 'Бронницкий Ювелир'
+   WHEN 'coal' THEN 'Уголь' WHEN 'npf' THEN 'НПФ' WHEN 'kapitalist' THEN 'Капиталист'
+   WHEN 'kpg' THEN 'КПГ' END)
+ WHERE group_key IS NOT NULL AND group_key <> '';
+ALTER TABLE person DROP COLUMN group_key;
+`
   }
 ];

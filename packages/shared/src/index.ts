@@ -1,18 +1,12 @@
 export type ChannelType =
   | 'telegram' | 'whatsapp' | 'email' | 'phone' | 'vk' | 'outlook' | 'max' | 'linkedin' | 'facebook';
 
-export interface GroupDef { key: string; label: string }
+/** Группа людей — редактируется пользователем (таблица grp в БД). */
+export interface Group { id: number; name: string; sort: number }
 
-export const GROUPS: GroupDef[] = [
-  { key: 'friends', label: 'Друзья' },
-  { key: 'family', label: 'Родня' },
-  { key: 'dacha', label: 'Дача' },
-  { key: 'most_bank', label: 'Мост-банк' },
-  { key: 'bronnitsy_jeweler', label: 'Бронницкий Ювелир' },
-  { key: 'coal', label: 'Уголь' },
-  { key: 'npf', label: 'НПФ' },
-  { key: 'kapitalist', label: 'Капиталист' },
-  { key: 'kpg', label: 'КПГ' }
+/** Группы по умолчанию (создаются при первом запуске; можно переименовывать/удалять/добавлять). */
+export const DEFAULT_GROUPS: string[] = [
+  'Друзья', 'Родня', 'Дача', 'Мост-банк', 'Бронницкий Ювелир', 'Уголь', 'НПФ', 'Капиталист', 'КПГ'
 ];
 
 export const STAGES = [
@@ -54,7 +48,8 @@ export interface Birthday {
 export interface Person {
   id: number;
   full_name: string;
-  group_key: string | null;
+  group_id: number | null;
+  group_name: string | null;
   stage: Stage;
   cadence_days: number;
   last_contact_at: string | null;

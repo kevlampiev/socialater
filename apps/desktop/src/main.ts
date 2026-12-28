@@ -23,6 +23,11 @@ function registerIpc(): void {
   ipcMain.handle('touch:add', (_e, personId: number, t: { channel?: string; direction?: 'out' | 'in'; summary?: string }) =>
     core.addTouch(getDb(), personId, t));
   ipcMain.handle('today:get', () => core.today(getDb()));
+  // группы — редактируемые пользователем
+  ipcMain.handle('groups:list', () => core.listGroups(getDb()));
+  ipcMain.handle('groups:add', (_e, name: string) => core.addGroup(getDb(), name));
+  ipcMain.handle('groups:rename', (_e, id: number, name: string) => core.renameGroup(getDb(), id, name));
+  ipcMain.handle('groups:delete', (_e, id: number) => core.deleteGroup(getDb(), id));
 }
 
 function createWindow(): void {

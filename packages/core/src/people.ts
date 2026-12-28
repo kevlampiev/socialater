@@ -1,11 +1,16 @@
 import type { DB } from './db';
-import type { Channel, Person } from '@socialater/shared';
+import type { Channel, Group, Person } from '@socialater/shared';
 
 interface PersonRow {
-  id: number; full_name: string; group_key: string | null; stage: string; cadence_days: number;
+  id: number; full_name: string; group_id: number | null; group_name: string | null; stage: string; cadence_days: number;
   last_contact_at: string | null; next_contact_at: string | null; status: string; notes: string;
   how_met: string; created_at: string; updated_at: string;
 }
+
+const PERSON_SELECT = `
+  SELECT p.*, g.name AS group_name
+  FROM person p LEFT JOIN grp g ON g.id = p.group_id
+`;
 
 function hydrate(db: DB, rows: PersonRow[]): Person[] {
   const chans = db.prepare('SELECT * FROM channel ORDER BY person_id, id').all() as unknown as Channel[];
@@ -27,23 +32,23 @@ function hydrate(db: DB, rows: PersonRow[]): Person[] {
 }
 
 export function listPeople(db: DB): Person[] {
-  const rows = db.prepare('SELECT * FROM person ORDER BY lower(full_name)').all() as unknown as PersonRow[];
+  const rows = db.prepare(`${PERSON_SELECT} ORDER BY lower(p.full_name)`).all() as unknown as PersonRow[];
   return hydrate(db, rows);
 }
 
 export function getPerson(db: DB, id: number): Person | null {
-  const r = db.prepare('SELECT * FROM person WHERE id = ?').get(id) as unknown as PersonRow | undefined;
+  const r = db.prepare(`${PERSON_SELECT} WHERE p.id = ?`).get(id) as unknown as PersonRow | undefined;
   if (!r) return null;
   return hydrate(db, [r])[0] ?? null;
 }
 
 export interface PersonPatch {
-  full_name?: string; group_key?: string | null; stage?: string; cadence_days?: number;
+  full_name?: string; group_id?: number | null; stage?: string; cadence_days?: number;
   notes?: string; how_met?: string; status?: string;
 }
 
 export function updatePerson(db: DB, id: number, patch: PersonPatch): Person | null {
-  const allowed: Array<keyof PersonPatch> = ['full_name', 'group_key', 'stage', 'cadence_days', 'notes', 'how_met', 'status'];
+  const allowed: Array<keyof PersonPatch> = ['full_name', 'group_id', 'stage', 'cadence_days', 'notes', 'how_met', 'status'];
   const sets: string[] = [];
   const vals: Array<string | number | null> = [];
   for (const k of allowed) {
@@ -57,6 +62,32 @@ export function updatePerson(db: DB, id: number, patch: PersonPatch): Person | n
     db.prepare(`UPDATE person SET ${sets.join(', ')}, updated_at = datetime('now') WHERE id = ?`).run(...vals);
   }
   return getPerson(db, id);
+}
+
+// ---------------- группы (редактируемые пользователем) ----------------
+
+export function listGroups(db: DB): Group[] {
+  return db.prepare('SELECT id, name, sort FROM grp ORDER BY sort, name').all() as unknown as Group[];
+}
+
+export function addGroup(db: DB, name: string): Group {
+  const nm = name.trim();
+  if (!nm) throw new Error('Пустое название группы');
+  const row = db.prepare('SELECT COALESCE(MAX(sort), 0) AS m FROM grp').get() as { m: number };
+  const sort = Number(row.m) + 10;
+  const r = db.prepare('INSERT INTO grp(name, sort) VALUES (?, ?)').run(nm, sort);
+  return { id: Number(r.lastInsertRowid), name: nm, sort };
+}
+
+export function renameGroup(db: DB, id: number, name: string): void {
+  const nm = name.trim();
+  if (!nm) throw new Error('Пустое название группы');
+  db.prepare('UPDATE grp SET name = ? WHERE id = ?').run(nm, id);
+}
+
+export function deleteGroup(db: DB, id: number): void {
+  db.prepare('UPDATE person SET group_id = NULL WHERE group_id = ?').run(id);
+  db.prepare('DELETE FROM grp WHERE id = ?').run(id);
 }
 
 export function setBirthday(db: DB, personId: number, day: number, month: number, year: number | null, source = 'manual'): void {
