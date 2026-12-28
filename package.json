@@ -1,0 +1,27 @@
+{
+  "name": "socialater",
+  "version": "0.0.1",
+  "private": true,
+  "description": "Socialater — local-first personal CRM: keep in touch with the people you care about",
+  "license": "AGPL-3.0-or-later",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/kevlampiev/socialater.git"
+  },
+  "scripts": {
+    "build": "pnpm -r --workspace-concurrency=1 run build",
+    "dev:ui": "pnpm --filter @socialater/ui dev",
+    "start": "pnpm --filter @socialater/desktop start",
+    "seed": "pnpm --filter @socialater/core seed"
+  },
+  "devDependencies": {
+    "typescript": "^5.9.0",
+    "@types/node": "^26.6.12"
+  },
+  "pnpm": {
+    "onlyBuiltDependencies": [
+      "electron",
+      "esbuild"
+    ]
+  }
+}
